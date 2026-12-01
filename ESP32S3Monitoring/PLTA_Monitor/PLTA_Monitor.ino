@@ -1,27 +1,22 @@
 #include <Arduino.h>
 #include <esp_system.h>
 #include <Wire.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_SH110X.h>
+#include <LiquidCrystal_I2C.h>
 #include <Adafruit_INA219.h>
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <ESPAsyncWebServer.h>
 #include <FFat.h>
 #include <ArduinoJson.h>
-#include <Adafruit_NeoPixel.h>
 #include "web_assets_gz.h"
-#include "oled_display.h"
+#include "lcd_display.h"
 
-#define OLED_I2C_SDA_PIN 8
-#define OLED_I2C_SCL_PIN 9
-#define INA219_I2C_SDA_PIN OLED_I2C_SDA_PIN
-#define INA219_I2C_SCL_PIN OLED_I2C_SCL_PIN
-
-#define OLED_WIDTH 128
-#define OLED_HEIGHT 128
-#define OLED_RESET -1
-#define OLED_DEFAULT_ADDRESS 0x3C
+#define LCD_I2C_SDA_PIN 21
+#define LCD_I2C_SCL_PIN 22
+#define INA219_I2C_SDA_PIN LCD_I2C_SDA_PIN
+#define INA219_I2C_SCL_PIN LCD_I2C_SCL_PIN
+#define LCD_COLUMNS 16
+#define LCD_ROWS 2
 
 #define INA219_DEFAULT_ADDRESS 0x40
 
@@ -30,27 +25,26 @@
 #define WIFI_AP_CHANNEL 1
 #define WIFI_AP_MAX_CONNECTIONS 4
 #define MDNS_HOSTNAME "plta-monitor"
-#define RGB_LED_PIN 48
-#define RGB_LED_COUNT 1
+#define STATUS_LED_PIN 2
 #define ALARM_LOW_VOLTAGE_V 1.5f
 #define ALARM_HIGH_CURRENT_MA 1000.0f
 #define ALARM_LOW_POWER_MW 50.0f
 
 static const uint32_t I2C_CLOCK_HZ = 100000;
 static const uint32_t SENSOR_INTERVAL_MS = 100;
-static const uint32_t OLED_INTERVAL_MS = 250;
+static const uint32_t LCD_INTERVAL_MS = 1000;
 static const uint32_t SERIAL_INTERVAL_MS = 2000;
 static const uint32_t WIFI_RECONNECT_INTERVAL_MS = 5000;
-static const uint32_t RGB_UPDATE_INTERVAL_MS = 500;
+static const uint32_t STATUS_LED_UPDATE_INTERVAL_MS = 500;
 static const float CURRENT_ZERO_THRESHOLD_MA = 1.0f;
 static const float VOLTAGE_ZERO_THRESHOLD_V = 0.05f;
 static const float SHUNT_ZERO_THRESHOLD_MV = 0.10f;
 
-Adafruit_SH1107 display(OLED_WIDTH, OLED_HEIGHT, &Wire, OLED_RESET);
 Adafruit_INA219 ina219(INA219_DEFAULT_ADDRESS);
+LiquidCrystal_I2C *lcd = nullptr;
 
-uint8_t oledAddress = 0;
-bool oledOk = false;
+uint8_t lcdAddress = 0;
+bool lcdOk = false;
 bool ina219Ok = false;
 bool sensorOk = false;
 
@@ -64,14 +58,13 @@ float busVoltageZeroOffset_V = 0.0f;
 float generatorVoltageZeroOffset_V = 0.0f;
 
 uint32_t lastSensorReadMs = 0;
-uint32_t lastOledUpdateMs = 0;
+uint32_t lastLcdUpdateMs = 0;
 uint32_t lastSerialReportMs = 0;
 uint32_t lastWifiReconnectMs = 0;
-uint32_t lastRgbUpdateMs = 0;
+uint32_t lastStatusLedUpdateMs = 0;
 bool mdnsStarted = false;
 bool restartPending = false;
 uint32_t restartAtMs = 0;
-Adafruit_NeoPixel rgbLed(RGB_LED_COUNT, RGB_LED_PIN, NEO_GRB + NEO_KHZ800);
 
 AsyncWebServer server(80);
 
@@ -102,7 +95,7 @@ void updateMeasurementSnapshot() {
 }
 
 void scanI2cBus() {
-  Serial.println("OLED I2C scan:");
+  Serial.println("I2C scan:");
   uint8_t count = 0;
 
   for (uint8_t address = 1; address < 127; address++) {
@@ -110,21 +103,19 @@ void scanI2cBus() {
     if (Wire.endTransmission() == 0) {
       Serial.printf("  0x%02X", address);
 
-      if (address == OLED_DEFAULT_ADDRESS || address == 0x3D) {
-        Serial.print(" OLED");
-      }
       if (address == INA219_DEFAULT_ADDRESS) {
         Serial.print(" INA219");
+      }
+      if ((address >= 0x20 && address <= 0x27) ||
+          (address >= 0x38 && address <= 0x3F)) {
+        Serial.print(" LCD backpack");
+        if (lcdAddress == 0) {
+          lcdAddress = address;
+        }
       }
 
       Serial.println();
       count++;
-
-      if (address == OLED_DEFAULT_ADDRESS || address == 0x3D) {
-        if (oledAddress == 0) {
-          oledAddress = address;
-        }
-      }
     }
   }
 
@@ -132,6 +123,9 @@ void scanI2cBus() {
     Serial.println("  No I2C devices found.");
   }
   Serial.printf("I2C devices found: %u\n", count);
+  if (lcdAddress == 0) {
+    Serial.println("LCD backpack not detected at a common PCF8574 address");
+  }
 }
 
 bool ina219AddressFound() {
@@ -270,31 +264,16 @@ void setupFFat() {
   );
 }
 
-void setRgbAlarm(const char *state) {
-  if (strcmp(state, "sensor") == 0) {
-    rgbLed.setPixelColor(0, rgbLed.Color(255, 0, 0));
-  } else if (strcmp(state, "warning") == 0) {
-    rgbLed.setPixelColor(0, rgbLed.Color(255, 96, 0));
-  } else if (strcmp(state, "connected") == 0) {
-    rgbLed.setPixelColor(0, rgbLed.Color(0, 255, 80));
-  } else {
-    rgbLed.setPixelColor(0, 0, 0, 0);
-  }
-  rgbLed.show();
+void setStatusLed(bool on) {
+  digitalWrite(STATUS_LED_PIN, on ? HIGH : LOW);
 }
 
-void updateRgbAlarm() {
-  if (!sensorOk || !ina219Ok) {
-    setRgbAlarm("sensor");
-  } else if (
+void updateStatusLed() {
+  const bool alarm = !sensorOk || !ina219Ok ||
     generatorVoltage_V < ALARM_LOW_VOLTAGE_V ||
     current_mA > ALARM_HIGH_CURRENT_MA ||
-    generatorPower_mW < ALARM_LOW_POWER_MW
-  ) {
-    setRgbAlarm("warning");
-  } else {
-    setRgbAlarm("connected");
-  }
+    generatorPower_mW < ALARM_LOW_POWER_MW;
+  setStatusLed(alarm);
 }
 
 void sendGzipAsset(
@@ -360,7 +339,7 @@ void setupWebServer() {
     json["uptime_ms"] = millis();
     json["free_heap_bytes"] = ESP.getFreeHeap();
     json["wifi_clients"] = WiFi.softAPgetStationNum();
-    json["rgb_led_pin"] = RGB_LED_PIN;
+    json["status_led_pin"] = STATUS_LED_PIN;
     json["firmware_version"] = "2.0.0";
 
     AsyncResponseStream *response =
@@ -380,7 +359,7 @@ void setupWebServer() {
     StaticJsonDocument<512> json;
     json["sensor_ok"] = snapshot.sensorOk;
     json["ina219_ok"] = ina219Ok;
-    json["oled_ok"] = oledOk;
+    json["lcd_ok"] = lcdOk;
     json["wifi_connected"] =
       WiFi.getMode() == WIFI_AP || WiFi.getMode() == WIFI_AP_STA;
     json["wifi_ssid"] = WiFi.softAPSSID();
@@ -394,7 +373,7 @@ void setupWebServer() {
     json["uptime_ms"] = millis();
     json["free_heap_bytes"] = ESP.getFreeHeap();
     json["wifi_clients"] = WiFi.softAPgetStationNum();
-    json["rgb_led_pin"] = RGB_LED_PIN;
+    json["status_led_pin"] = STATUS_LED_PIN;
     json["alarm_low_voltage_v"] = ALARM_LOW_VOLTAGE_V;
     json["alarm_high_current_ma"] = ALARM_HIGH_CURRENT_MA;
     json["alarm_low_power_mw"] = ALARM_LOW_POWER_MW;
@@ -442,25 +421,23 @@ void setupWebServer() {
 }
 
 void drawStartupScreen(const char *statusLine) {
-  if (!oledOk) {
+  if (!lcdOk) {
     return;
   }
-  PltaOled::drawStartup(display, statusLine);
+  PltaLcd::drawStartup(*lcd, statusLine);
 }
 
-void drawOledStatus() {
-  if (!oledOk) {
+void drawLcdStatus() {
+  if (!lcdOk) {
     return;
   }
-  PltaOled::drawLive(
-    display,
+  PltaLcd::drawLive(
+    *lcd,
     generatorVoltage_V,
     current_mA,
     generatorPower_mW,
     sensorOk,
     ina219Ok,
-    oledOk,
-    WiFi.getMode() == WIFI_AP || WiFi.getMode() == WIFI_AP_STA,
     millis()
   );
 }
@@ -470,12 +447,12 @@ void setup() {
   delay(300);
 
   Serial.println();
-  Serial.println("PLTA DB-268 monitoring firmware");
+  Serial.println("PLTA DB-268 monitoring firmware - ESP32 DevKit V1");
   Serial.println("MONITORING ONLY - no generator control outputs");
   Serial.printf(
-    "OLED I2C: SDA GPIO%d, SCL GPIO%d\n",
-    OLED_I2C_SDA_PIN,
-    OLED_I2C_SCL_PIN
+    "LCD I2C: SDA GPIO%d, SCL GPIO%d\n",
+    LCD_I2C_SDA_PIN,
+    LCD_I2C_SCL_PIN
   );
   Serial.printf(
     "INA219 I2C: SDA GPIO%d, SCL GPIO%d (shared)\n",
@@ -483,22 +460,26 @@ void setup() {
     INA219_I2C_SCL_PIN
   );
 
-  Wire.begin(OLED_I2C_SDA_PIN, OLED_I2C_SCL_PIN);
+  Wire.begin(LCD_I2C_SDA_PIN, LCD_I2C_SCL_PIN);
   Wire.setClock(I2C_CLOCK_HZ);
 
   scanI2cBus();
 
-  if (oledAddress != 0) {
-    Serial.printf("Initializing OLED at 0x%02X\n", oledAddress);
-    oledOk = display.begin(oledAddress, true);
+  if (lcdAddress != 0) {
+    Serial.printf("Initializing %dx%d LCD at 0x%02X\n",
+                  LCD_COLUMNS, LCD_ROWS, lcdAddress);
+    lcd = new LiquidCrystal_I2C(lcdAddress, LCD_COLUMNS, LCD_ROWS);
+    lcd->init();
+    lcd->backlight();
+    lcdOk = true;
   } else {
-    Serial.println("OLED: not detected");
+    Serial.println("LCD: not detected");
   }
 
-  if (!oledOk) {
-    Serial.println("OLED: initialization failed");
+  if (!lcdOk) {
+    Serial.println("LCD: unavailable");
   } else {
-    Serial.println("OLED: OK");
+    Serial.println("LCD: OK");
     drawStartupScreen("Initializing INA219...");
   }
 
@@ -516,23 +497,20 @@ void setup() {
       );
       calibrateZeroOffsets();
 
-      if (oledOk) {
+      if (lcdOk) {
         drawStartupScreen("INA219 OK");
       }
     }
   }
 
-  if (!ina219Ok && oledOk) {
+  if (!ina219Ok && lcdOk) {
     drawStartupScreen("SENSOR ERROR");
   }
 
   setupFFat();
 
-  rgbLed.begin();
-  rgbLed.setBrightness(64);
-  rgbLed.clear();
-  rgbLed.show();
-  setRgbAlarm("warning");
+  pinMode(STATUS_LED_PIN, OUTPUT);
+  setStatusLed(true);
 
   WiFi.mode(WIFI_AP);
   WiFi.softAP(
@@ -544,7 +522,6 @@ void setup() {
   );
   Serial.printf("Wi-Fi AP: %s\n", WIFI_AP_SSID);
   Serial.printf("Wi-Fi AP IP: %s\n", WiFi.softAPIP().toString().c_str());
-  Serial.printf("Wi-Fi password: %s\n", WIFI_AP_PASSWORD);
 
   if (MDNS.begin(MDNS_HOSTNAME)) {
     MDNS.addService("http", "tcp", 80);
@@ -557,12 +534,12 @@ void setup() {
   setupWebServer();
 
   lastSensorReadMs = millis();
-  lastOledUpdateMs = millis();
+  lastLcdUpdateMs = millis();
   lastSerialReportMs = millis();
   lastWifiReconnectMs = millis();
-  lastRgbUpdateMs = millis();
+  lastStatusLedUpdateMs = millis();
   readMeasurements();
-  drawOledStatus();
+  drawLcdStatus();
 }
 
 void loop() {
@@ -573,20 +550,19 @@ void loop() {
     readMeasurements();
   }
 
-  if ((uint32_t)(now - lastOledUpdateMs) >= OLED_INTERVAL_MS) {
-    lastOledUpdateMs = now;
-    drawOledStatus();
+  if ((uint32_t)(now - lastLcdUpdateMs) >= LCD_INTERVAL_MS) {
+    lastLcdUpdateMs = now;
+    drawLcdStatus();
   }
 
-  if ((uint32_t)(now - lastRgbUpdateMs) >= RGB_UPDATE_INTERVAL_MS) {
-    lastRgbUpdateMs = now;
-    updateRgbAlarm();
+  if ((uint32_t)(now - lastStatusLedUpdateMs) >= STATUS_LED_UPDATE_INTERVAL_MS) {
+    lastStatusLedUpdateMs = now;
+    updateStatusLed();
   }
 
   if (restartPending &&
       (int32_t)(now - restartAtMs) >= 0) {
-    rgbLed.clear();
-    rgbLed.show();
+    setStatusLed(false);
     ESP.restart();
   }
 

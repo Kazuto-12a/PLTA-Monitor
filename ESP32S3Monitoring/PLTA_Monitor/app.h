@@ -12,7 +12,7 @@ let previousDataTime = 0;
 let isOffline = false;
 let endpointError = "";
 let statusSnapshot = {
-  oled_ok: false
+  lcd_ok: false
 };
 let reliabilityStartTime = 0;
 let reliabilityRunning = false;
@@ -176,8 +176,8 @@ function updateDeviceStatus(data) {
   if (data.wifi_clients !== undefined) {
     $("wifiClients").textContent = String(data.wifi_clients);
   }
-  if (data.rgb_led_pin !== undefined) {
-    $("rgbStatus").textContent = `GPIO ${data.rgb_led_pin}`;
+  if (data.status_led_pin !== undefined) {
+    $("statusLedStatus").textContent = `GPIO ${data.status_led_pin}`;
   }
   if (data.firmware_version) {
     $("firmwareVersion").textContent = data.firmware_version;
@@ -249,18 +249,16 @@ function renderReliabilityRecords() {
   const tbody = $("reliabilityRows");
   if (reliabilityRecords.length === 0) {
     tbody.innerHTML =
-      '<tr><td colspan="7" class="empty-row">No test records</td></tr>';
+      '<div class="empty-row">No test records</div>';
   } else {
     tbody.innerHTML = reliabilityRecords.map((record) => `
-      <tr>
-        <td>${record.minute} minute${record.minute === 1 ? "" : "s"}</td>
-        <td>${record.voltage.toFixed(2)} V</td>
-        <td>${record.current.toFixed(1)} mA</td>
-        <td>${record.power.toFixed(1)} mW</td>
-        <td>${record.sensor_ok ? "OK" : "ERROR"}</td>
-        <td>${record.wifi_connected ? "OK" : "DISCONNECTED"}</td>
-        <td>${record.oled_ok ? "OK" : "ERROR"}</td>
-      </tr>
+      <article class="reliability-record-card">
+        <strong>${record.minute}:00 min</strong>
+        <span>${record.voltage.toFixed(2)} V</span>
+        <span>${record.current.toFixed(1)} mA</span>
+        <span>${record.power.toFixed(1)} mW</span>
+        <span>S: ${record.sensor_ok ? "OK" : "ERROR"} · W: ${record.wifi_connected ? "OK" : "OFF"}</span>
+      </article>
     `).join("");
   }
   $("reliabilityCount").textContent =
@@ -291,7 +289,7 @@ function recordReliabilitySample(data, elapsedSeconds) {
     shunt_voltage: Number(data.shunt_voltage_mv),
     sensor_ok: Boolean(data.sensor_ok),
     wifi_connected: Boolean(data.wifi_connected),
-    oled_ok: Boolean(data.oled_ok),
+    lcd_ok: Boolean(data.lcd_ok),
   });
   reliabilityRecords.sort((a, b) => a.minute - b.minute);
   renderReliabilityRecords();
@@ -430,8 +428,8 @@ async function refreshStatus() {
 
     $("inaStatus").textContent = data.ina219_ok ? "Online" : "Error";
     $("inaStatus").style.color = data.ina219_ok ? "#59d39a" : "#ff7169";
-    $("oledStatus").textContent = data.oled_ok ? "Online" : "Unavailable";
-    $("oledStatus").style.color = data.oled_ok ? "#59d39a" : "#f2b84b";
+    $("lcdStatus").textContent = data.lcd_ok ? "Online" : "Unavailable";
+    $("lcdStatus").style.color = data.lcd_ok ? "#59d39a" : "#f2b84b";
     $("apStatus").textContent = data.wifi_connected ? "Active" : "Offline";
     $("apAddress").textContent = data.ip_address || "--";
     $("detailCurrentOffset").textContent =
@@ -442,13 +440,15 @@ async function refreshStatus() {
         : "-- KB";
     $("wifiClients").textContent =
       data.wifi_clients !== undefined ? String(data.wifi_clients) : "--";
-    $("rgbStatus").textContent =
-      data.rgb_led_pin !== undefined ? `GPIO ${data.rgb_led_pin}` : "GPIO 48";
+    $("statusLedStatus").textContent =
+      data.status_led_pin !== undefined
+        ? `GPIO ${data.status_led_pin}`
+        : "GPIO 2";
     $("firmwareVersion").textContent =
       data.firmware_version || "--";
   } catch (_) {
     $("inaStatus").textContent = "Unavailable";
-    $("oledStatus").textContent = "Unknown";
+    $("lcdStatus").textContent = "Unknown";
     $("apStatus").textContent = "Cannot verify";
   }
 }
@@ -525,7 +525,7 @@ async function refreshData() {
       recordReliabilitySample(
         {
           ...data,
-          oled_ok: statusSnapshot.oled_ok === true
+          lcd_ok: statusSnapshot.lcd_ok === true
         },
         elapsedSeconds
       );
@@ -602,7 +602,7 @@ function exportReliabilityCsv() {
       "shunt_voltage_mv",
       "sensor_status",
       "wifi_status",
-      "oled_status"
+      "lcd_status"
     ]
   ];
 
@@ -618,7 +618,7 @@ function exportReliabilityCsv() {
       record.shunt_voltage.toFixed(3),
       record.sensor_ok ? "OK" : "ERROR",
       record.wifi_connected ? "CONNECTED" : "DISCONNECTED",
-      record.oled_ok ? "OK" : "ERROR"
+      record.lcd_ok ? "OK" : "ERROR"
     ]);
   });
 
@@ -680,6 +680,98 @@ function exportCalibrationCsv() {
   const link = document.createElement("a");
   link.href = url;
   link.download = "plta-db268-ina219-calibration.csv";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportCombinedReport() {
+  const rows = [];
+  rows.push(["PLTA DB-268 Combined Report"]);
+  rows.push(["generated_at", new Date().toISOString()]);
+  rows.push(["session_energy_mwh", sessionEnergyMWh.toFixed(3)]);
+  rows.push(["data_misses", dataMisses]);
+  rows.push([]);
+
+  rows.push(["LIVE HISTORY"]);
+  rows.push(["timestamp", "voltage_v", "current_ma", "power_mw"]);
+  history.forEach((item) => {
+    rows.push([
+      item.time.toISOString(),
+      item.voltage.toFixed(3),
+      item.current.toFixed(3),
+      item.power.toFixed(3)
+    ]);
+  });
+  rows.push([]);
+
+  rows.push(["10-MINUTE RELIABILITY"]);
+  rows.push([
+    "interval_minute",
+    "timestamp",
+    "elapsed_seconds",
+    "voltage_v",
+    "current_ma",
+    "power_mw",
+    "sensor_status",
+    "wifi_status",
+    "lcd_status"
+  ]);
+  reliabilityRecords.forEach((record) => {
+    rows.push([
+      record.minute,
+      record.timestamp,
+      record.elapsed_seconds,
+      record.voltage.toFixed(3),
+      record.current.toFixed(3),
+      record.power.toFixed(3),
+      record.sensor_ok ? "OK" : "ERROR",
+      record.wifi_connected ? "CONNECTED" : "DISCONNECTED",
+      record.lcd_ok ? "OK" : "ERROR"
+    ]);
+  });
+  rows.push([]);
+
+  rows.push(["INA219 CALIBRATION"]);
+  rows.push([
+    "no",
+    "bukaan_katup",
+    "v_multimeter",
+    "v_ina219",
+    "error_v_percent",
+    "i_multimeter_ma",
+    "i_ina219_ma",
+    "error_i_percent",
+    "p_multimeter_mw",
+    "p_ina219_mw",
+    "error_p_percent",
+    "status"
+  ]);
+  calibrationRecords.forEach((record, index) => {
+    rows.push([
+      index + 1,
+      record.condition,
+      record.multimeterVoltageV === null ? "" : record.multimeterVoltageV.toFixed(3),
+      record.inaVoltageV === null ? "" : record.inaVoltageV.toFixed(3),
+      record.voltageErrorPercent === null ? "" : record.voltageErrorPercent.toFixed(2),
+      record.multimeterCurrentMA === null ? "" : record.multimeterCurrentMA.toFixed(3),
+      record.inaCurrentMA === null ? "" : record.inaCurrentMA.toFixed(3),
+      record.currentErrorPercent === null ? "" : record.currentErrorPercent.toFixed(2),
+      record.multimeterPowerMW === null ? "" : record.multimeterPowerMW.toFixed(3),
+      record.inaPowerMW === null ? "" : record.inaPowerMW.toFixed(3),
+      record.powerErrorPercent === null ? "" : record.powerErrorPercent.toFixed(2),
+      record.status
+    ]);
+  });
+
+  const csv = rows.map((row) =>
+    row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(",")
+  ).join("\n");
+  const url = URL.createObjectURL(
+    new Blob([csv], { type: "text/csv;charset=utf-8" })
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "plta-db268-combined-report.csv";
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -765,6 +857,9 @@ $("stopReliability").addEventListener("click", stopReliabilityTest);
 $("exportReliability").addEventListener("click", exportReliabilityCsv);
 $("clearCalibration").addEventListener("click", clearCalibration);
 $("exportCalibration").addEventListener("click", exportCalibrationCsv);
+if ($("exportCombinedReport")) {
+  $("exportCombinedReport").addEventListener("click", exportCombinedReport);
+}
 document.querySelectorAll(".save-calibration").forEach((button) => {
   button.addEventListener("click", () => {
     saveCalibration(Number(button.dataset.index));

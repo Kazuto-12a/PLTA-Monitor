@@ -277,6 +277,30 @@ h1 { margin: 0; font-size: clamp(24px, 5vw, 38px); }
 }
 .reliability-table th { color: var(--muted); font-weight: 700; }
 .empty-row { text-align: center !important; color: var(--muted); }
+.reliability-record-list {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(110px, 1fr));
+  gap: 8px;
+  min-height: 44px;
+}
+.reliability-record-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  min-width: 0;
+  font-size: 11px;
+}
+.reliability-record-card strong {
+  display: block;
+  margin-bottom: 7px;
+  color: var(--cyan);
+  font-size: 12px;
+}
+.reliability-record-card span {
+  display: block;
+  color: var(--muted);
+  line-height: 1.5;
+}
 .calibration-panel { margin-top: 12px; }
 .calibration-note {
   color: var(--muted);
@@ -363,6 +387,8 @@ footer { color: var(--muted); font-size: 12px; padding: 16px 2px 0; }
   .reliability-progress { grid-template-columns: 1fr; }
   .reliability-controls .action-button { flex: 1 1 140px; }
   .calibration-grid { grid-template-columns: 1fr; }
+  .reliability-record-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .reliability-record-card:last-child { grid-column: 1 / -1; }
   .calibration-actions { flex-direction: column; }
 }
 )rawliteral";

@@ -46,7 +46,7 @@ const server = http.createServer((request, response) => {
       wifi_connected: true,
       free_heap_bytes: 178000,
       wifi_clients: 1,
-      rgb_led_pin: 48,
+      status_led_pin: 2,
       firmware_version: "2.0.0",
       uptime_ms: Date.now() % 86400000,
     }));
@@ -61,7 +61,7 @@ const server = http.createServer((request, response) => {
     response.end(JSON.stringify({
       sensor_ok: true,
       ina219_ok: true,
-      oled_ok: true,
+      lcd_ok: true,
       wifi_connected: true,
       wifi_ssid: "PLTA-Monitor",
       ip_address: "192.168.4.1",
@@ -70,7 +70,7 @@ const server = http.createServer((request, response) => {
       zero_current_ma: -0.260,
       free_heap_bytes: 178000,
       wifi_clients: 1,
-      rgb_led_pin: 48,
+      status_led_pin: 2,
       alarm_low_voltage_v: 1.5,
       alarm_high_current_ma: 1000,
       alarm_low_power_mw: 50,

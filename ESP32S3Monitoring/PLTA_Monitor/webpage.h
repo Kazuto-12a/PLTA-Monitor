@@ -8,7 +8,7 @@ const char index_html[] PROGMEM = R"rawliteral(
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1016">
   <title>PLTA DB-268 Monitoring</title>
-  <link rel="stylesheet" href="/style.css?v=20261121">
+  <link rel="stylesheet" href="/style.css?v=20261129">
 </head>
 <body>
   <main class="shell">
@@ -112,7 +112,7 @@ const char index_html[] PROGMEM = R"rawliteral(
         <dl class="detail-list">
           <div><dt>Operating state</dt><dd id="operatingState">Checking</dd></div>
           <div><dt>INA219</dt><dd id="inaStatus">Checking</dd></div>
-          <div><dt>OLED</dt><dd id="oledStatus">Checking</dd></div>
+          <div><dt>LCD</dt><dd id="lcdStatus">Checking</dd></div>
           <div><dt>Wi-Fi AP</dt><dd id="apStatus">Checking</dd></div>
           <div><dt>Address</dt><dd id="apAddress">--</dd></div>
           <div><dt>Bus voltage</dt><dd id="detailBus">-- V</dd></div>
@@ -120,7 +120,7 @@ const char index_html[] PROGMEM = R"rawliteral(
           <div><dt>Zero current</dt><dd id="detailCurrentOffset">-- mA</dd></div>
           <div><dt>Free heap</dt><dd id="freeHeap">-- KB</dd></div>
           <div><dt>Wi-Fi clients</dt><dd id="wifiClients">--</dd></div>
-          <div><dt>RGB LED</dt><dd id="rgbStatus">GPIO 48</dd></div>
+          <div><dt>Status LED</dt><dd id="statusLedStatus">GPIO 2</dd></div>
           <div><dt>Firmware</dt><dd id="firmwareVersion">--</dd></div>
         </dl>
         <div class="device-actions">
@@ -151,8 +151,8 @@ const char index_html[] PROGMEM = R"rawliteral(
     <section class="panel reliability-panel">
       <div class="panel-head">
         <div>
-          <p class="panel-kicker">TABLE TR.2 - ITEM 7</p>
-          <h2>Reliability Test 10 Minutes</h2>
+          <p class="panel-kicker">CONTINUOUS OPERATION</p>
+          <h2>Reliability Test</h2>
         </div>
         <strong id="reliabilityState" class="reliability-state">Ready</strong>
       </div>
@@ -176,30 +176,17 @@ const char index_html[] PROGMEM = R"rawliteral(
         </div>
       </div>
       <div class="reliability-table-wrap">
-        <table class="reliability-table">
-          <thead>
-            <tr>
-              <th>Interval</th>
-              <th>Voltage</th>
-              <th>Current</th>
-              <th>Power</th>
-              <th>Sensor</th>
-              <th>Wi-Fi</th>
-              <th>OLED</th>
-            </tr>
-          </thead>
-          <tbody id="reliabilityRows">
-            <tr><td colspan="7" class="empty-row">No test records</td></tr>
-          </tbody>
-        </table>
+        <div id="reliabilityRows" class="reliability-record-list">
+          <div class="empty-row">No test records</div>
+        </div>
       </div>
     </section>
 
     <section class="panel calibration-panel">
       <div class="panel-head">
         <div>
-          <p class="panel-kicker">TABLE TR.2 - ITEM 4</p>
-          <h2>Kalibrasi Komparatif INA219</h2>
+          <p class="panel-kicker">SENSOR ACCURACY</p>
+          <h2>INA219 Calibration Comparison</h2>
         </div>
         <strong id="calibrationSummary" class="reliability-state">Belum diuji</strong>
       </div>
@@ -235,6 +222,7 @@ const char index_html[] PROGMEM = R"rawliteral(
       <div class="calibration-actions">
         <button id="clearCalibration" type="button" class="action-button secondary">Hapus Hasil</button>
         <button id="exportCalibration" type="button" class="action-button">Export CSV Kalibrasi</button>
+        <button id="exportCombinedReport" type="button" class="action-button">Export Combined CSV</button>
       </div>
     </section>
 
@@ -243,7 +231,7 @@ const char index_html[] PROGMEM = R"rawliteral(
       <span>Refresh: 250 ms</span>
     </footer>
   </main>
-  <script src="/app.js?v=20261121" defer></script>
+  <script src="/app.js?v=20261129" defer></script>
 </body>
 </html>
 )rawliteral";
